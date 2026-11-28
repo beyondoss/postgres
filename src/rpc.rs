@@ -203,6 +203,18 @@ mod inner {
         Ok(())
     }
 
+    /// The role reset a promotion owes before the node serves as primary (`beyond_pg_kernels::start::plan(Promotion)` decides it): the
+    /// role's password becomes the deployment's current credential, read from MMDS now. Idempotent: a retry sets the same value.
+    async fn reset_role_after_promotion() -> Result<(), String> {
+        use beyond_pg_kernels::start::{StartKind, plan};
+        if !plan(StartKind::Promotion).reset_role {
+            return Ok(());
+        }
+        let cfg = crate::mmds::read().await.map_err(|e| e.to_string())?;
+        let sql = format!("{};\n", crate::pg::alter_role_password_sql("postgres", &cfg.postgres_password));
+        crate::pg::psql_script(&sql).await.map_err(|e| e.to_string())
+    }
+
     async fn dispatch(cmd: &str, pooler: &crate::handoff_bridge::PoolerStatsHandle) -> RpcResponse {
         match cmd {
             "checkpoint" => match crate::pg::psql("CHECKPOINT").await {
@@ -224,8 +236,13 @@ mod inner {
                 Ok(()) => RpcResponse::ok(),
                 Err(e) => RpcResponse::err(e.to_string()),
             },
+            // ok:true means a writable primary whose role holds the deployment's current credential: the reset
+            // (beyond-pg-kernels start::plan(Promotion)) runs before the answer, so a retry after a failure converges.
             "promote" => match crate::pg::promote().await {
-                Ok(()) => RpcResponse::ok(),
+                Ok(()) => match reset_role_after_promotion().await {
+                    Ok(()) => RpcResponse::ok(),
+                    Err(e) => RpcResponse::err(format!("promoted, but the role reset failed: {e}")),
+                },
                 Err(e) => RpcResponse::err(e.to_string()),
             },
             "backup" => RpcResponse::err("not implemented"),

@@ -590,7 +590,7 @@ async fn run_inner_inner(role: MaybeRole) -> Result<(), Box<dyn std::error::Erro
         // Replicas are read-only hot standbys — DDL is rejected during recovery.
         // The start's plan is the kernel's (beyond-pg-kernels/src/start.rs): which starts run post_start, and that it opens by setting the
         // role's password to the served value, so a data directory carrying another instance's hash (a fork, a restore) takes this one's.
-        let start = beyond_pg_kernels::start::plan(cfg.pg_tier == PgTier::Replica, false);
+        let start = beyond_pg_kernels::start::plan(if cfg.pg_tier == PgTier::Replica { beyond_pg_kernels::start::StartKind::Replica } else { beyond_pg_kernels::start::StartKind::Cold });
         if start.post_start {
             post_start(&cfg, start).await?;
         }
@@ -2291,7 +2291,7 @@ mod tests {
 
     #[test]
     fn post_start_script_is_one_terminated_batch() {
-        let s = build_post_start_script(&pg_cfg(None, None, false), beyond_pg_kernels::start::plan(false, false), &["vector", "postgis"]);
+        let s = build_post_start_script(&pg_cfg(None, None, false), beyond_pg_kernels::start::plan(beyond_pg_kernels::start::StartKind::Cold), &["vector", "postgis"]);
         // superuser password (dollar-quoted) + pgbouncer auth, each terminated.
         assert!(s.contains("ALTER ROLE postgres WITH PASSWORD $_beyond_$s3cr3t$_beyond_$;"));
         assert!(s.contains("CREATE SCHEMA IF NOT EXISTS pgbouncer;"));
@@ -2309,7 +2309,7 @@ mod tests {
     #[test]
     fn post_start_script_adds_replicator_and_cdc_when_enabled() {
         // WAL sink ⇒ replicator role (no password set); CDC ⇒ slot + publication.
-        let s = build_post_start_script(&pg_cfg(Some("rpw"), Some("http://sink:9000"), true), beyond_pg_kernels::start::plan(false, false), &[]);
+        let s = build_post_start_script(&pg_cfg(Some("rpw"), Some("http://sink:9000"), true), beyond_pg_kernels::start::plan(beyond_pg_kernels::start::StartKind::Cold), &[]);
         assert!(s.contains("CREATE ROLE replicator LOGIN REPLICATION PASSWORD NULL"));
         assert!(s.contains("ALTER ROLE replicator WITH PASSWORD $_beyond_$rpw$_beyond_$;"));
         assert!(s.contains("pg_create_logical_replication_slot('cdc'"));
@@ -2320,7 +2320,7 @@ mod tests {
     #[test]
     fn post_start_script_replicator_without_password_when_only_sink() {
         // wal_sink alone creates the role but sets NO password (PASSWORD NULL).
-        let s = build_post_start_script(&pg_cfg(None, Some("http://sink:9000"), false), beyond_pg_kernels::start::plan(false, false), &[]);
+        let s = build_post_start_script(&pg_cfg(None, Some("http://sink:9000"), false), beyond_pg_kernels::start::plan(beyond_pg_kernels::start::StartKind::Cold), &[]);
         assert!(s.contains("CREATE ROLE replicator"));
         assert!(!s.contains("ALTER ROLE replicator WITH PASSWORD"));
     }

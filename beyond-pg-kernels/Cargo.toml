@@ -13,6 +13,8 @@ name = "beyond_pg_kernels"
 default = []
 # `start::plan`: a start that runs post_start leaves the role's password as it was (a fork or restore keeps the source's hash). `cargo verus verify --features mut_start_keeps_stored_role` must go red.
 mut_start_keeps_stored_role = []
+# `start::plan`: a promotion does not reset the role (the replicated hash is served as the new primary). Red in Verus.
+mut_promotion_skips_reset = []
 
 [dependencies]
 # The `verus!` macro and the spec library. A normal build erases every proof; only a `cargo verus` build checks them.

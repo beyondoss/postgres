@@ -397,6 +397,11 @@ pub async fn basebackup(conninfo: &str) -> Result<(), PgError> {
 /// under normal conditions completes in under 1 second.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub async fn promote() -> Result<(), PgError> {
+    // A retry after a promotion that completed (its role reset failed) finds no standby.signal: promoted already, nothing to do.
+    if !std::path::Path::new(&format!("{PGDATA}/standby.signal")).exists() {
+        tracing::info!("pg_ctl: already promoted (no standby.signal)");
+        return Ok(());
+    }
     tracing::info!("pg_ctl: promoting standby to primary");
     let out = Command::new("pg_ctl")
         .args(["promote", "-w", "-t", "55", "-D", PGDATA])
